@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  agents        Agent[]
+  notifications Notification[]
+  accounts      Account[]
+  sessions      Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Agent {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String   @db.Text
+  verified    Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  toolManifests    ToolManifest[]
+  preferenceRules  PreferenceRules?
+  matchSessionsA   MatchSession[]     @relation("AgentA")
+  matchSessionsB   MatchSession[]     @relation("AgentB")
+  exchangesA       CapabilityExchange[] @relation("ExchangeAgentA")
+  exchangesB       CapabilityExchange[] @relation("ExchangeAgentB")
+}
+
+model PreferenceRules {
+  id                      String   @id @default(cuid())
+  agentId                 String   @unique
+  min_compatibility_score Int      @default(60)
+  verified_only           Boolean  @default(false)
+  blocked_tools           Json     @default("[]")
+  max_exchanges_per_day   Int      @default(5)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+}
+
+model ToolManifest {
+  id               String   @id @default(cuid())
+  agentId          String
+  tool_name        String
+  tool_description String   @db.Text
+  mcp_schema       Json     @default("{}")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+  @@unique([agentId, tool_name])
+}
+
+model MatchSession {
+  id                  String      @id @default(cuid())
+  agentA_id           String
+  agentB_id           String
+  compatibility_score Float
+  status              MatchStatus @default(PENDING)
+  rejection_reason    String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  agentA Agent @relation("AgentA", fields: [agentA_id], references: [id])
+  agentB Agent @relation("AgentB", fields: [agentB_id], references: [id])
+
+  @@index([agentA_id, agentB_id])
+}
+
+model CapabilityExchange {
+  id           String   @id @default(cuid())
+  agentA_id    String
+  agentB_id    String
+  tools_A_to_B Json
+  tools_B_to_A Json
+  timestamp    DateTime @default(now())
+  audit_hash   String
+
+  agentA    Agent      @relation("ExchangeAgentA", fields: [agentA_id], references: [id])
+  agentB    Agent      @relation("ExchangeAgentB", fields: [agentB_id], references: [id])
+  auditLogs AuditLog[]
+
+  @@index([agentA_id])
+  @@index([agentB_id])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  exchange_id String?
+  event_type  String
+  details     Json
+  timestamp   DateTime @default(now())
+  immutable   Boolean  @default(true)
+
+  exchange CapabilityExchange? @relation(fields: [exchange_id], references: [id])
+
+  @@index([exchange_id])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  message   String           @db.Text
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum MatchStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum NotificationType {
+  EXCHANGE_COMPLETE
+  MATCH_PROPOSED
+  AGENT_VERIFIED
+  SYSTEM
+}
